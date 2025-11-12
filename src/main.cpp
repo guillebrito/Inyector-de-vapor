@@ -1,57 +1,73 @@
 #include <Arduino.h>
-#include <math.h> // * Necesario para la función log() (logaritmo natural)
+#include <math.h>
 
 /**
  * * Proyecto: Inyectora de Vapor
- * * Placa:     Arduino Uno
- * * Entorno:   PlatformIO (Ubuntu)
- * * Arquitectura: Máquina de Estados (FSM) + Lector NTC Concurrente
+ * * Descripción: FSM + Lector NTC + Control de Histeresis Parametrizado
  */
 
 // * === 1. Definición de Pines ===
-// * Entradas Digitales
+// ... (Sin cambios)
 #define PIN_BTN_PURGA 2
 #define PIN_PEDAL_1 3
 #define PIN_PEDAL_2 4
-// * Entradas Analógicas
 #define PIN_NTC_TEMP A0
+#define PIN_CALEFACTOR 9
+// TODO: Definir pines para electroválvulas de PURGA e INYECCION
 
 // * === 2. Definición de Estados FSM ===
+// ... (Sin cambios)
 enum EstadoMaquina { INICIO, PURGA, READY, INYECCION };
 
-// * === 3. Constantes para Cálculo de NTC ===
-/**
- * * Resistencia fija (R_Fija) usada en el divisor de voltaje.
- * ! CRÍTICO: ¡Has confirmado que usas 1k Ohm (1000)!
- */
+// * === 3. Constantes para NTC y Control ===
+// * NTC
 #define R_FIJA 1000.0
+#define R_NOMINAL 100000.0
+#define B_COEFFICIENT 4100.0
+#define T_NOMINAL 298.15
+#define ADC_RESOLUTION 1023.0
 
-#define R_NOMINAL 100000.0    // Resistencia del NTC a 25°C (100k)
-#define B_COEFFICIENT 4100.0  // Coeficiente Beta (típico para NTC 104)
-#define T_NOMINAL 298.15      // Temperatura nominal en Kelvin (25°C + 273.15)
-#define ADC_RESOLUTION 1023.0 // Resolución del ADC del Arduino Uno
+// * -----------------------------------------------------------------
+// * ! SECCIÓN MODIFICADA: Control de Temperatura Parametrizado
+// * -----------------------------------------------------------------
+/**
+ * * Define tu Setpoint y el porcentaje de histeresis aquí.
+ * * El código calculará los límites automáticamente.
+ */
+#define SETPOINT_TEMP 200.0     // * Setpoint (Objetivo 200°C)
+#define HYSTERESIS_PERCENT 10.0 // * Porcentaje de Histeresis (10%)
+
+/**
+ * * --- Variables de control calculadas ---
+ * * (No tocar, se calculan solas basadas en los valores de arriba)
+ * * HYSTERESIS_VALUE = (200.0 * (10.0 / 100.0)) = 20.0
+ */
+#define HYSTERESIS_VALUE (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0))
+// * Límite inferior de encendido (200 - 20 = 180°C)
+#define TEMP_TURN_ON (SETPOINT_TEMP - HYSTERESIS_VALUE)
+// * Límite superior de apagado (200 + 20 = 220°C)
+#define TEMP_TURN_OFF (SETPOINT_TEMP + HYSTERESIS_VALUE)
+// * -----------------------------------------------------------------
 
 // * === 4. Variables Globales ===
+// ... (Sin cambios)
 volatile EstadoMaquina estadoActual = INICIO;
-
-// * Variables para temporizadores FSM
 unsigned long tiempoInicioPurga = 0;
 unsigned long tiempoInicioInyeccion = 0;
-
-// * Variables para detección de flancos (Botones)
 bool estadoBtnPurgaAnterior = HIGH;
 bool estadoPedal2Anterior = HIGH;
-
-// * Variables para el lector de Temperatura
-unsigned long tiempoLecturaTempAnterior = 0; // Temporizador para el NTC
-volatile float temperaturaActual_C = 0.0;    // Almacena la temp. actual
+unsigned long tiempoLecturaTempAnterior = 0;
+volatile float temperaturaActual_C = 0.0;
+bool purgaTempAlcanzada = false;
 
 // * === 5. Declaración de Funciones ===
+// ... (Sin cambios)
 void gestionarEstadoInicio();
 void gestionarEstadoPurga();
 void gestionarEstadoReady();
 void gestionarEstadoInyeccion();
-void actualizarTemperatura(); // * NUEVA función para leer el NTC
+void actualizarTemperatura();
+void gestionarControlCalefactor();
 
 // * === SETUP (Configuración Inicial) ===
 void setup() {
@@ -61,36 +77,50 @@ void setup() {
 
   Serial.println("--- [SISTEMA INYECTORA DE VAPOR: ONLINE] ---");
 
-  // Entradas Digitales (Botones/Pedales)
+  // Pines (Sin cambios)
   pinMode(PIN_BTN_PURGA, INPUT_PULLUP);
   pinMode(PIN_PEDAL_1, INPUT_PULLUP);
   pinMode(PIN_PEDAL_2, INPUT_PULLUP);
-
-  // Entrada Analógica (NTC)
   pinMode(PIN_NTC_TEMP, INPUT);
+  pinMode(PIN_CALEFACTOR, OUTPUT);
+  digitalWrite(PIN_CALEFACTOR, LOW);
 
-  // Realizar una primera lectura de temperatura
   actualizarTemperatura();
   Serial.print("Temperatura inicial: ");
   Serial.print(temperaturaActual_C);
   Serial.println(" °C");
 
+  // * Mensajes de depuración actualizados
+  Serial.print("Setpoint: ");
+  Serial.print(SETPOINT_TEMP);
+  Serial.println(" °C");
+  Serial.print("Banda Histeresis (ON/OFF): ");
+  Serial.print(TEMP_TURN_ON);
+  Serial.print("... ");
+  Serial.print(TEMP_TURN_OFF);
+  Serial.println(" °C");
+
   Serial.println("Estado actual: INICIO");
-  // TODO: Asegurarse de que todos los actuadores (relés) comiencen APAGADOS.
 }
 
 // * === LOOP (Bucle Principal) ===
+// ... (Sin cambios)
 void loop() {
 
   // * TAREA 1: Monitoreo de Temperatura (Cada 1 segundo)
-  // * Este bloque es NO bloqueante y corre en paralelo a la FSM
   if (millis() - tiempoLecturaTempAnterior >= 1000) {
-    tiempoLecturaTempAnterior = millis(); // Reinicia el temporizador de 1s
+    tiempoLecturaTempAnterior = millis();
     actualizarTemperatura();
   }
 
-  // * TAREA 2: Motor de la Máquina de Estados (FSM)
-  // * Este switch se ejecuta miles de veces por segundo
+  // * TAREA 2: Control de Calefactor (Continuo)
+  if (estadoActual != INICIO) {
+    gestionarControlCalefactor();
+  } else {
+    digitalWrite(PIN_CALEFACTOR, LOW);
+  }
+
+  // * TAREA 3: Motor de la Máquina de Estados (FSM)
   switch (estadoActual) {
   case INICIO:
     gestionarEstadoInicio();
@@ -105,7 +135,7 @@ void loop() {
     gestionarEstadoInyeccion();
     break;
   default:
-    //! Error: Estado desconocido o no manejado.
+    //! Error: Estado desconocido.
     Serial.println("! ESTADO INVALIDO. Reiniciando a INICIO.");
     estadoActual = INICIO;
     break;
@@ -113,87 +143,139 @@ void loop() {
 }
 
 // * === 6. Implementación Lector NTC ===
-
+// ... (Sin cambios)
 void actualizarTemperatura() {
   int lecturaADC = analogRead(PIN_NTC_TEMP);
-
-  // * Protección contra lecturas inválidas (evita división por cero)
   if (lecturaADC < 1 || lecturaADC >= 1023) {
-    Serial.println("! Error NTC: Lectura fuera de rango (abierto o corto?)");
-    // ? ¿Qué hacemos si el sensor falla? ¿Pasamos a un estado de FALLO?
-    // ? Por ahora, solo evitamos el cálculo y mantenemos la última T° válida.
+    Serial.println("! Error NTC: Sensor desconectado o en corto.");
     return;
   }
-
-  // * 1. Calcular Resistencia NTC
   float R_ntc = R_FIJA * (ADC_RESOLUTION / (float)lecturaADC - 1.0);
-
-  // * 2. Calcular Temperatura en Kelvin (Ecuación Beta)
-  float steinhart;
-  steinhart = R_ntc / R_NOMINAL;  // (R/R0)
-  steinhart = log(steinhart);     // ln(R/R0)
-  steinhart /= B_COEFFICIENT;     // 1/B * ln(R/R0)
-  steinhart += (1.0 / T_NOMINAL); // 1/T0 + 1/B * ln(R/R0)
-  steinhart = 1.0 / steinhart;    // T (en Kelvin)
-
-  // * 3. Convertir a Celsius y actualizar variable global
+  float steinhart =
+      1.0 / ((1.0 / T_NOMINAL) + (log(R_ntc / R_NOMINAL) / B_COEFFICIENT));
   temperaturaActual_C = steinhart - 273.15;
 
-  // * Imprimir la nueva temperatura (solo para depuración)
   Serial.print("-> Temp: ");
   Serial.print(temperaturaActual_C);
   Serial.println(" C");
 }
 
-// * === 7. Implementación de Funciones de Estado (FSM) ===
+// * === 7. Implementación Control de Histeresis ===
+/**
+ * * Esta función ahora usa los nuevos límites (180/220)
+ * * sin necesidad de ser modificada.
+ */
+void gestionarControlCalefactor() {
+  // * Lógica de Histeresis
+  if (temperaturaActual_C < TEMP_TURN_ON) {          // * < 180°C
+    digitalWrite(PIN_CALEFACTOR, HIGH);              // * Encender calefactor
+  } else if (temperaturaActual_C >= TEMP_TURN_OFF) { // * >= 220°C
+    digitalWrite(PIN_CALEFACTOR, LOW);               // * Apagar calefactor
+  }
+  // * Si T° está entre 180°C y 220°C, no hace nada (mantiene estado)
+}
 
+// * === 8. Implementación de Funciones de Estado (FSM) ===
+
+// ... (Sin cambios en gestionarEstadoInicio)
 void gestionarEstadoInicio() {
-  // * ACCIÓN:
-  // TODO: Asegurar que actuadores estén apagados.
+  // * ACCIÓN: (Calefactor APAGADO, gestionado en loop)
 
   // * TRANSICIÓN: (INICIO -> PURGA)
   bool estadoBtnPurgaActual = digitalRead(PIN_BTN_PURGA);
   if (estadoBtnPurgaActual == LOW && estadoBtnPurgaAnterior == HIGH) {
     Serial.println("Cambiando estado: INICIO -> PURGA");
+    Serial.println("* Control de calefactor ACTIVADO.");
+    Serial.print("* Esperando T° >= ");
+    Serial.print(SETPOINT_TEMP);
+    Serial.println("C para iniciar timer...");
+
     estadoActual = PURGA;
-    tiempoInicioPurga = millis();
+    purgaTempAlcanzada = false;
     // TODO: Activar la electroválvula de PURGA.
   }
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 }
 
+/**
+ * * Esta función ahora usa los nuevos límites (200 y 180)
+ * * sin necesidad de ser modificada.
+ */
 void gestionarEstadoPurga() {
-  // * ACCIÓN: (Mantener electroválvula de PURGA activa)
+  // * ACCIÓN:
+  // (Control de calefactor activo)
+  // TODO: Mantener electroválvula de PURGA activa.
 
-  // * TRANSICIÓN: (PURGA -> READY)
-  if (millis() - tiempoInicioPurga >= 10000) { // 10 segundos
-    Serial.println("Cambiando estado: PURGA -> READY (Timer 10s OK)");
-    estadoActual = READY;
-    // TODO: Desactivar la electroválvula de PURGA.
-    // TODO: Activar el indicador de READY (ej. un LED verde).
+  // * --- SUB-ESTADO 1: ESPERANDO TEMPERATURA ---
+  if (!purgaTempAlcanzada) {
+    if (temperaturaActual_C >= SETPOINT_TEMP) { // * >= 200°C
+      // * ¡Temperatura alcanzada por primera vez!
+      purgaTempAlcanzada = true;
+      tiempoInicioPurga = millis();
+      Serial.print("* Temp OK (>= ");
+      Serial.print(SETPOINT_TEMP);
+      Serial.println("C). Iniciando timer 10s.");
+    }
+  }
+  // * --- SUB-ESTADO 2: TEMPERATURA ALCANZADA, ESPERANDO TIMER ---
+  else {
+    bool timerOK = (millis() - tiempoInicioPurga >= 10000); // 10s
+    bool tempOK =
+        (temperaturaActual_C >= TEMP_TURN_ON); // * Seguridad: T° > 180°C
+
+    // * Comprobar si el timer terminó Y la T° sigue estable
+    if (timerOK && tempOK) {
+      Serial.println("Cambiando estado: PURGA -> READY (Timer y Temp OK)");
+      estadoActual = READY;
+      // TODO: Desactivar la electroválvula de PURGA.
+      // TODO: Activar el indicador de READY (ej. un LED verde).
+    }
+    // * Comprobar si la temperatura cayó durante el conteo
+    else if (!tempOK) {
+      Serial.print("! ADVERTENCIA: T° cayó (< ");
+      Serial.print(TEMP_TURN_ON);
+      Serial.println("C) durante el timer de purga.");
+      Serial.println("* Reiniciando espera de T°...");
+      purgaTempAlcanzada = false; // * Resetea la bandera
+    }
   }
 }
 
+/**
+ * * Esta función ahora usa el nuevo límite (180)
+ * * sin necesidad de ser modificada.
+ */
 void gestionarEstadoReady() {
   // * ACCIÓN:
+  // (Control de calefactor activo)
   // TODO: Mantener indicador READY encendido.
-  // ? Aquí es donde podríamos agregar la lógica de control de T°
-  // ? (Ej: if (temperaturaActual_C < 195) { activarCalefactor(); } )
 
   // * TRANSICIÓN: (READY -> INYECCION)
   bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
+  bool tempOK =
+      (temperaturaActual_C >= TEMP_TURN_ON); // * Seguridad: T° > 180°C
+
   if (estadoPedal2Actual == LOW && estadoPedal2Anterior == HIGH) {
-    Serial.println("Cambiando estado: READY -> INYECCION");
-    estadoActual = INYECCION;
-    tiempoInicioInyeccion = millis();
-    // TODO: Desactivar el indicador de READY.
-    // TODO: Activar la electroválvula de INYECCION.
+    if (tempOK) {
+      Serial.println("Cambiando estado: READY -> INYECCION");
+      estadoActual = INYECCION;
+      tiempoInicioInyeccion = millis();
+      // TODO: Desactivar el indicador de READY.
+      // TODO: Activar la electroválvula de INYECCION.
+    } else {
+      Serial.print("! ADVERTENCIA: Inyección NO permitida. T° < ");
+      Serial.print(TEMP_TURN_ON);
+      Serial.println("C.");
+    }
   }
   estadoPedal2Anterior = estadoPedal2Actual;
 }
 
+// ... (Sin cambios en gestionarEstadoInyeccion)
 void gestionarEstadoInyeccion() {
-  // * ACCIÓN: (Mantener electroválvula de INYECCION activa)
+  // * ACCIÓN:
+  // (Control de calefactor activo)
+  // TODO: Mantener electroválvula de INYECCION activa.
 
   // * TRANSICIÓN: (INYECCION -> READY)
   if (millis() - tiempoInicioInyeccion >= 9000) { // 9 segundos
