@@ -6,7 +6,7 @@
 #define PIN_PEDAL_1 3
 #define PIN_PEDAL_2 4
 #define PIN_NTC_TEMP A0
-#define PIN_CALEFACTOR 9
+#define PIN_CALEFACTOR 5
 
 // * === 2. Definición de Estados FSM ===
 enum EstadoMaquina

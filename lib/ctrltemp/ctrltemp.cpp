@@ -57,8 +57,8 @@ float CtrlTemp::getTemperaturaC()
 // * === Implementación de update() ===
 void CtrlTemp::update()
 {
-    // * TAREA 1: Monitoreo de Temperatura (Cada 1 segundo)
-    if (millis() - _tiempoLecturaAnterior >= 1000)
+    // * TAREA 1: Monitoreo de Temperatura (Cada 100 ms)
+    if (millis() - _tiempoLecturaAnterior >= 100)
     {
         _tiempoLecturaAnterior = millis();
         _actualizarTemperatura();
