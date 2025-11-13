@@ -18,7 +18,7 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 200.0
+#define SETPOINT_TEMP 25.0
 #define HYSTERESIS_PERCENT 10.0
 
 // * === 4. Variables Globales ===
@@ -117,20 +117,14 @@ void gestionarEstadoInicio()
 
     estadoActual = PURGA;
     purgaTempAlcanzada = false;
-    controladorTemp.setControlActivo(true); // * Encendemos el control
-    // TODO: Activar la electroválvula de PURGA.
   }
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 }
 
-/**
- * * ! FUNCIÓN MODIFICADA
- * * Se eliminó la restricción de T° durante el timer de purga.
- */
 void gestionarEstadoPurga()
 {
   // * ACCIÓN:
-  // (El control de temp. ya está activo)
+  controladorTemp.setControlActivo(true); // * Encendemos el control
   // TODO: Mantener electroválvula de PURGA activa.
 
   // * --- SUB-ESTADO 1: ESPERANDO TEMPERATURA ---
@@ -166,7 +160,7 @@ void gestionarEstadoPurga()
 void gestionarEstadoReady()
 {
   // * ACCIÓN:
-  // (Control de temp. activo)
+  controladorTemp.setControlActivo(true); // * Encendemos el control
   // TODO: Mantener indicador READY encendido.
 
   float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
@@ -198,7 +192,7 @@ void gestionarEstadoReady()
 void gestionarEstadoInyeccion()
 {
   // * ACCIÓN:
-  // (Control de temp. activo)
+  controladorTemp.setControlActivo(true); // * Encendemos el control
   // TODO: Mantener electroválvula de INYECCION activa.
 
   // * TRANSICIÓN: (INYECCION -> READY)
