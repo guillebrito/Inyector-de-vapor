@@ -7,6 +7,11 @@
 #define PIN_PEDAL_2 4
 #define PIN_NTC_TEMP A0
 #define PIN_CALEFACTOR 5
+#define IN1 11
+#define IN2 10
+#define IN3 9
+#define IN4 8
+#define PIN_LED_READY 13
 
 // * === 2. Definición de Estados FSM ===
 enum EstadoMaquina
@@ -28,6 +33,17 @@ unsigned long tiempoInicioInyeccion = 0;
 bool estadoBtnPurgaAnterior = HIGH;
 bool estadoPedal2Anterior = HIGH;
 bool purgaTempAlcanzada = false;
+boolean Direction = true;
+int steps_left = 4095;
+int Steps = 0;
+int Paso[8][4] = {{1, 0, 0, 0},
+                  {1, 1, 0, 0},
+                  {0, 1, 0, 0},
+                  {0, 1, 1, 0},
+                  {0, 0, 1, 0},
+                  {0, 0, 1, 1},
+                  {0, 0, 0, 1},
+                  {1, 0, 0, 1}};
 
 // * === 5. Instancia de la Librería ===
 CtrlTemp controladorTemp(PIN_NTC_TEMP, PIN_CALEFACTOR);
@@ -37,6 +53,8 @@ void gestionarEstadoInicio();
 void gestionarEstadoPurga();
 void gestionarEstadoReady();
 void gestionarEstadoInyeccion();
+void stepper();
+void SetDirection();
 
 // * === SETUP (Configuración Inicial) ===
 void setup()
@@ -49,6 +67,10 @@ void setup()
   pinMode(PIN_BTN_PURGA, INPUT_PULLUP);
   pinMode(PIN_PEDAL_1, INPUT_PULLUP);
   pinMode(PIN_PEDAL_2, INPUT_PULLUP);
+
+  // * Configurar LED de Ready
+  pinMode(PIN_LED_READY, OUTPUT);   // * <-- AÑADIDO
+  digitalWrite(PIN_LED_READY, LOW); // * <-- AÑADIDO
 
   // * Inicializa y configura nuestra librería
   controladorTemp.begin();
@@ -104,6 +126,7 @@ void gestionarEstadoInicio()
 {
   // * ACCIÓN: Apagar el control de temperatura
   controladorTemp.setControlActivo(false);
+  digitalWrite(PIN_LED_READY, LOW); // * <-- AÑADIDO
 
   // * TRANSICIÓN: (INICIO -> PURGA)
   bool estadoBtnPurgaActual = digitalRead(PIN_BTN_PURGA);
@@ -151,9 +174,7 @@ void gestionarEstadoPurga()
       Serial.println("Cambiando estado: PURGA -> READY (Timer OK)");
       estadoActual = READY;
       // TODO: Desactivar la electroválvula de PURGA.
-      // TODO: Activar el indicador de READY (ej. un LED verde).
     }
-    // * El 'else if (!tempOK)' que reiniciaba el timer ha sido eliminado.
   }
 }
 
@@ -161,7 +182,6 @@ void gestionarEstadoReady()
 {
   // * ACCIÓN:
   controladorTemp.setControlActivo(true); // * Encendemos el control
-  // TODO: Mantener indicador READY encendido.
 
   float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
 
@@ -169,7 +189,14 @@ void gestionarEstadoReady()
   bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
   // * Seguridad: T° > Límite inferior
   bool tempOK = (tempActual >= (SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0))));
-
+  if (tempOK)
+  {
+    digitalWrite(PIN_LED_READY, HIGH);
+  }
+  else
+  {
+    digitalWrite(PIN_LED_READY, LOW);
+  }
   if (estadoPedal2Actual == LOW && estadoPedal2Anterior == HIGH)
   {
     if (tempOK)
@@ -177,7 +204,7 @@ void gestionarEstadoReady()
       Serial.println("Cambiando estado: READY -> INYECCION");
       estadoActual = INYECCION;
       tiempoInicioInyeccion = millis();
-      // TODO: Desactivar el indicador de READY.
+      digitalWrite(PIN_LED_READY, LOW);
       // TODO: Activar la electroválvaba de INYECCION.
     }
     else
@@ -201,6 +228,26 @@ void gestionarEstadoInyeccion()
     Serial.println("Cambiando estado: INYECCION -> READY (Timer 9s OK)");
     estadoActual = READY;
     // TODO: Desactivar la electroválvula de INYECCION.
-    // TODO: Activar el indicador de READY.
+    digitalWrite(PIN_LED_READY, HIGH); // * <-- MODIFICADO
   }
+}
+
+void stepper() // Avanza un paso
+{
+  digitalWrite(IN1, Paso[Steps][0]);
+  digitalWrite(IN2, Paso[Steps][1]);
+  digitalWrite(IN3, Paso[Steps][2]);
+  digitalWrite(IN4, Paso[Steps][3]);
+
+  SetDirection();
+}
+
+void SetDirection()
+{
+  if (Direction)
+    Steps++;
+  else
+    Steps--;
+
+  Steps = (Steps + 8) % 8;
 }
