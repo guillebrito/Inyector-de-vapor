@@ -1,5 +1,7 @@
 #include <Arduino.h>
+#include <avr/wdt.h>
 #include "ctrltemp.h"
+#include "ctrlmpap.h"
 
 // * === 1. Definición de Pines ===
 #define PIN_NTC_TEMP A0
@@ -9,10 +11,10 @@
 #define PIN_CALEFACTOR 5
 #define PIN_AGUJA 6
 #define PIN_LED_READY 7
-#define IN1 8  // Motor paso a aso
-#define IN2 9  // Motor paso a aso
-#define IN3 10 // Motor paso a aso
-#define IN4 11 // Motor paso a aso
+#define PIN_MOTOR_IN1 8
+#define PIN_MOTOR_IN2 9
+#define PIN_MOTOR_IN3 10
+#define PIN_MOTOR_IN4 11
 
 // * === 2. Definición de Estados FSM ===
 enum EstadoMaquina
@@ -24,45 +26,31 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 100.0
-#define HYSTERESIS_PERCENT 2.0
-#define PASOSPORVUELTA 4095
+#define SETPOINT_TEMP 100.0          // Temperatura objetivo en °C
+#define HYSTERESIS_PERCENT 2.0       //  Porcentaje de histeresis para el control de temperatura
+#define PASOSPORVUELTA 4095          // Depende del motor y la configuración mecánica //!NO DEBE SER 0
+#define TIEMPODEINYECCION_US 9000000 // Duración total de la inyección en milisegundos
+#define VELOCIDAD_PURGA_US 1000      // Velocidad del motor durante la purga (microsegundos por paso)
+long VueltasPurga = 2;               // Número de vueltas completas durante la purga  //!NO DEBE SER 0
+long VueltasInyeccion = 1;           // Número de vueltas completas durante la inyección
 
 // * === 4. Variables Globales ===
 volatile EstadoMaquina estadoActual = INICIO;
-unsigned long tiempoUltimoPaso_us = 0; // Tiempo del último paso en microsegundos
-unsigned long IntervaloPaso_us = 1000; // Intervalo entre pasos en microsegundos
-bool estadoBtnPurgaAnterior = HIGH;    // Variables para el botón de purga
-bool estadoPedal1Anterior = HIGH;      // Variables para control de Aguja
-bool estadoPedal2Anterior = HIGH;      // Variables para control de inyección
-bool purgaTempAlcanzada = false;       // Indica que se ha alcanzado la temperatura para iniciar la purga
-bool agujaActiva = false;              // Estado actual de la aguja
-bool PurgaOk = false;                  // Indica que la purga ha finalizado
-bool InyecionOk = false;               // Indica que la inyección ha finalizado
-bool Direction = true;                 // Indica la dirección del motor paso a paso
-long VueltasPurga = 2;                 // Número de vueltas completas durante la purga
-long VueltasInyeccion = 1;             // Número de vueltas completas durante la inyección
-long Pasos = 0;                        // Contador de pasos restantes
-int Steps = 0;                         // Paso actual en la secuencia
-int Paso[8][4] = {{1, 0, 0, 0},
-                  {1, 1, 0, 0},
-                  {0, 1, 0, 0},
-                  {0, 1, 1, 0},
-                  {0, 0, 1, 0},
-                  {0, 0, 1, 1},
-                  {0, 0, 0, 1},
-                  {1, 0, 0, 1}}; // Secuencia de pasos para el motor paso a paso
+bool estadoBtnPurgaAnterior = HIGH; // Variables para el botón de purga
+bool estadoPedal1Anterior = HIGH;   // Variables para control de Aguja
+bool estadoPedal2Anterior = HIGH;   // Variables para control de inyección
+bool tempPurgaOk = false;           // Indica que se ha alcanzado la temperatura para iniciar la purga
+bool agujaActiva = false;           // Estado actual de la aguja
 
-// * === 5. Instancia de la Librería ===
-CtrlTemp controladorTemp(PIN_NTC_TEMP, PIN_CALEFACTOR);
+// * === 5. Instancias de las Librerías ===
+CtrlTemp controladorTemp(PIN_NTC_TEMP, PIN_CALEFACTOR);                     // Instanciamos el controlador de temperatura
+CtrlMPAP motor(PIN_MOTOR_IN1, PIN_MOTOR_IN2, PIN_MOTOR_IN3, PIN_MOTOR_IN4); // Instanciamos el motor con sus 4 pines
 
 // * === 6. Declaración de Funciones FSM ===
 void gestionarEstadoInicio();
 void gestionarEstadoPurga();
 void gestionarEstadoReady();
 void gestionarEstadoInyeccion();
-void stepper();
-void SetDirection();
 void gestionarBotonAguja();
 
 // * === SETUP (Configuración Inicial) ===
@@ -76,43 +64,45 @@ void setup()
   pinMode(PIN_BTN_PURGA, INPUT_PULLUP);
   pinMode(PIN_PEDAL_1, INPUT_PULLUP);
   pinMode(PIN_PEDAL_2, INPUT_PULLUP);
-  pinMode(IN1, OUTPUT);
-  pinMode(IN2, OUTPUT);
-  pinMode(IN3, OUTPUT);
-  pinMode(IN4, OUTPUT);
-
   pinMode(PIN_LED_READY, OUTPUT);
-  digitalWrite(PIN_LED_READY, LOW);
-
   pinMode(PIN_AGUJA, OUTPUT);
+
+  digitalWrite(PIN_LED_READY, LOW);
   digitalWrite(PIN_AGUJA, LOW);
 
-  // * Inicializa y configura nuestra librería
+  // * Inicializa la librería de temperatura
   controladorTemp.begin();
   controladorTemp.setConfig(SETPOINT_TEMP, HYSTERESIS_PERCENT);
+
+  // * Inicializa la librería de motor
+  motor.begin();
 
   // * Mensajes de depuración
   Serial.print("Setpoint: ");
   Serial.print(SETPOINT_TEMP);
   Serial.println(" °C");
-  Serial.print("Banda Histeresis (ON/OFF): ");
-  Serial.print(SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0)));
-  Serial.print("... ");
-  Serial.print(SETPOINT_TEMP + (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0)));
-  Serial.println(" °C");
-
   Serial.println("Estado actual: INICIO");
+
+  // * --- HABILITAR EL WATCHDOG TIMER ---
+  // * Habilita el WDT con un tiempo de espera de 2 segundos.
+  // * Si el loop() se congela por más de 2s, el Arduino se reiniciará.
+  wdt_enable(WDTO_2S);
+  // * (Tiempos posibles: WDTO_15MS, WDTO_1S, WDTO_2S, WDTO_8S)
 }
 
 // * === LOOP (Bucle Principal) ===
 void loop()
 {
+  // * TAREA 0: "Alimentar" al perro (Resetear el Watchdog)
+  // * Esto le dice al hardware: "Todo bien, el loop sigue corriendo".
+  wdt_reset();
+
   // * TAREA 1: Actualizar el controlador de temperatura
-  // * (Esto DEBE llamarse en cada ciclo)
   if (estadoActual != INICIO)
   {
     controladorTemp.update();
   }
+
   // * TAREA 2: Motor de la Máquina de Estados (FSM)
   switch (estadoActual)
   {
@@ -139,7 +129,7 @@ void loop()
 // * === 7. Implementación de Funciones de Estado (FSM) ===
 void gestionarEstadoInicio()
 {
-  // * ACCIÓN: Apagar el control de temperatura
+  // * ACCIÓN:
   controladorTemp.setControlActivo(false);
   digitalWrite(PIN_LED_READY, LOW);
   digitalWrite(PIN_AGUJA, LOW);
@@ -149,16 +139,12 @@ void gestionarEstadoInicio()
   if (estadoBtnPurgaActual == LOW && estadoBtnPurgaAnterior == HIGH)
   {
     Serial.println("Cambiando estado: INICIO -> PURGA");
-    Serial.println("* Control de calefactor ACTIVADO.");
-    Serial.print("* Esperando T° >= ");
-    Serial.print(SETPOINT_TEMP);
-    Serial.println("C...");
-
     estadoActual = PURGA;
-    purgaTempAlcanzada = false;
-    PurgaOk = false;
-    Pasos = VueltasPurga * PASOSPORVUELTA;
-    IntervaloPaso_us = 1000;
+    tempPurgaOk = false;
+
+    // * Preparamos el motor para la purga
+    motor.setSpeed(VELOCIDAD_PURGA_US);
+    motor.move(VueltasPurga * PASOSPORVUELTA);
   }
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 }
@@ -166,42 +152,29 @@ void gestionarEstadoInicio()
 void gestionarEstadoPurga()
 {
   // * ACCIÓN:
-  controladorTemp.setControlActivo(true); // * Encendemos el control
+  controladorTemp.setControlActivo(true);
+  digitalWrite(PIN_LED_READY, LOW);
   digitalWrite(PIN_AGUJA, LOW);
 
   // * --- SUB-ESTADO 1: ESPERANDO TEMPERATURA ---
-  if (!purgaTempAlcanzada)
+  if (!tempPurgaOk)
   {
-    float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
+    float tempActual = controladorTemp.getTemperaturaC();
     if (tempActual >= SETPOINT_TEMP)
     {
-      purgaTempAlcanzada = true;
-      Serial.print("* Temp mayor a ");
-      Serial.print(SETPOINT_TEMP);
-      Serial.println("C. Iniciando purgado.");
+      tempPurgaOk = true;
+      Serial.print("* Temp OK. Iniciando purgado.");
     }
   }
-  // * --- SUB-ESTADO 2: TEMPERATURA ALCANZADA, ESPERANDO TIMER ---
+  // * --- SUB-ESTADO 2: TEMPERATURA ALCANZADA, ESPERANDO MOTOR ---
   else
   {
+    motor.run();
 
     // * Transición: (PURGA -> READY)
-    if (!PurgaOk)
+    if (motor.isFinished())
     {
-      if (micros() - tiempoUltimoPaso_us >= IntervaloPaso_us)
-      {
-        tiempoUltimoPaso_us = micros(); // Reinicia el temporizador de pasos
-        stepper();                      // Llama a tu función para dar UN paso
-        Pasos--;
-        if (Pasos <= 0)
-        {
-          PurgaOk = true;
-        }
-      }
-    }
-    else
-    {
-      Serial.println("Cambiando estado: PURGA -> READY (Timer OK)");
+      Serial.println("Cambiando estado: PURGA -> READY (Motor OK)");
       estadoActual = READY;
     }
   }
@@ -210,17 +183,14 @@ void gestionarEstadoPurga()
 void gestionarEstadoReady()
 {
   // * ACCIÓN:
-  controladorTemp.setControlActivo(true); // * Encendemos el control
+  controladorTemp.setControlActivo(true);
   gestionarBotonAguja();
 
-  float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
-
-  // * TRANSICIÓN: (READY -> INYECCION)
-  bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
-  // * Seguridad: T° > Límite inferior
+  float tempActual = controladorTemp.getTemperaturaC();
   bool tempOK = (tempActual >= (SETPOINT_TEMP - (SETPOINT_TEMP * 0.1)));
 
-  if (tempOK&& agujaActiva)
+  // * Lógica del LED de Ready
+  if (tempOK && agujaActiva)
   {
     digitalWrite(PIN_LED_READY, HIGH);
   }
@@ -229,6 +199,8 @@ void gestionarEstadoReady()
     digitalWrite(PIN_LED_READY, LOW);
   }
 
+  // * TRANSICIÓN: (READY -> INYECCION)
+  bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
   if (estadoPedal2Actual == LOW && estadoPedal2Anterior == HIGH)
   {
     if (tempOK && agujaActiva)
@@ -236,11 +208,15 @@ void gestionarEstadoReady()
       Serial.println("Cambiando estado: READY -> INYECCION");
       estadoActual = INYECCION;
       digitalWrite(PIN_LED_READY, LOW);
-      Pasos = VueltasInyeccion * PASOSPORVUELTA;
-      IntervaloPaso_us = 9000000 / Pasos; // Distribuye los pasos en 9 segundos
+
+      // * Preparamos el motor para la inyección
+      long pasosInyeccion = VueltasInyeccion * PASOSPORVUELTA;
+      motor.setSpeed(TIEMPODEINYECCION_US / pasosInyeccion); // 9 seg / pasos
+      motor.move(pasosInyeccion);
     }
     else
     {
+      // * ! BLOQUE DE ADVERTENCIA REINSERTADO
       Serial.print("! ADVERTENCIA: Inyección NO permitida.");
       if (!tempOK)
       {
@@ -250,6 +226,7 @@ void gestionarEstadoReady()
       {
         Serial.print(" Aguja retraida.");
       }
+      Serial.println(); // Limpiar la línea del monitor
     }
   }
   estadoPedal2Anterior = estadoPedal2Actual;
@@ -258,76 +235,39 @@ void gestionarEstadoReady()
 void gestionarEstadoInyeccion()
 {
   // * ACCIÓN:
-  controladorTemp.setControlActivo(true); // * Encendemos el control
+  controladorTemp.setControlActivo(true);
+  motor.run();
   digitalWrite(PIN_AGUJA, HIGH);
-  //
-  if (micros() - tiempoUltimoPaso_us >= IntervaloPaso_us)
-  {
-    tiempoUltimoPaso_us = micros(); // Reinicia el temporizador de pasos
-    stepper();                      // Llama a tu función para dar UN paso
-    Pasos--;
-    if (Pasos <= 0)
-    {
-      InyecionOk = true;
-    }
-  }
+  digitalWrite(PIN_LED_READY, LOW);
 
   // * TRANSICIÓN: (INYECCION -> READY)
-  if (InyecionOk) // 9 segundos
+  if (motor.isFinished())
   {
-    Serial.println("Cambiando estado: INYECCION -> READY (Timer 9s OK)");
+    Serial.println("Cambiando estado: INYECCION -> READY (Motor OK)");
     estadoActual = READY;
-    InyecionOk = false;
     agujaActiva = false;
-    digitalWrite(PIN_LED_READY, HIGH);
     digitalWrite(PIN_AGUJA, LOW);
   }
-}
-
-void stepper() // Avanza un paso
-{
-  digitalWrite(IN1, Paso[Steps][0]);
-  digitalWrite(IN2, Paso[Steps][1]);
-  digitalWrite(IN3, Paso[Steps][2]);
-  digitalWrite(IN4, Paso[Steps][3]);
-
-  SetDirection();
-}
-
-void SetDirection()
-{
-  if (Direction)
-    Steps++;
-  else
-    Steps--;
-
-  Steps = (Steps + 8) % 8;
 }
 
 void gestionarBotonAguja()
 {
   bool estadoPedalActual = digitalRead(PIN_PEDAL_1);
 
-  // Detectar FLANCO DESCENDENTE (Presionar botón)
   if (estadoPedalActual == LOW && estadoPedal1Anterior == HIGH)
   {
-
-    // Invertir el estado (Toggle)
     agujaActiva = !agujaActiva;
 
-    // Ejecutar acción según el nuevo estado
     if (agujaActiva)
     {
       Serial.println("Aguja: ACTIVADA");
-      digitalWrite(PIN_AGUJA, HIGH); // Si tienes un pin de salida
+      digitalWrite(PIN_AGUJA, HIGH);
     }
     else
     {
       Serial.println("Aguja: DESACTIVADA");
-      digitalWrite(PIN_AGUJA, LOW); // Si tienes un pin de salida
+      digitalWrite(PIN_AGUJA, LOW);
     }
   }
-
-  // Guardar estado para la próxima comparación
   estadoPedal1Anterior = estadoPedalActual;
 }
