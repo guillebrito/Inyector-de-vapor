@@ -25,11 +25,13 @@ enum EstadoMaquina
 // * === 3. Constantes de Configuración ===
 #define SETPOINT_TEMP 25.0
 #define HYSTERESIS_PERCENT 10.0
+#define INTERVALO_PASO_US 900
 
 // * === 4. Variables Globales ===
 volatile EstadoMaquina estadoActual = INICIO;
 unsigned long tiempoInicioPurga = 0;
 unsigned long tiempoInicioInyeccion = 0;
+unsigned long tiempoUltimoPaso_us = 0;
 bool estadoBtnPurgaAnterior = HIGH;
 bool estadoPedal2Anterior = HIGH;
 bool purgaTempAlcanzada = false;
@@ -67,6 +69,10 @@ void setup()
   pinMode(PIN_BTN_PURGA, INPUT_PULLUP);
   pinMode(PIN_PEDAL_1, INPUT_PULLUP);
   pinMode(PIN_PEDAL_2, INPUT_PULLUP);
+  pinMode(IN1, OUTPUT);
+  pinMode(IN2, OUTPUT);
+  pinMode(IN3, OUTPUT);
+  pinMode(IN4, OUTPUT);
 
   // * Configurar LED de Ready
   pinMode(PIN_LED_READY, OUTPUT);   // * <-- AÑADIDO
@@ -148,6 +154,11 @@ void gestionarEstadoPurga()
 {
   // * ACCIÓN:
   controladorTemp.setControlActivo(true); // * Encendemos el control
+  if (micros() - tiempoUltimoPaso_us >= INTERVALO_PASO_US)
+  {
+    tiempoUltimoPaso_us = micros(); // Reinicia el temporizador de pasos
+    stepper();                      // Llama a tu función para dar UN paso
+  }
   // TODO: Mantener electroválvula de PURGA activa.
 
   // * --- SUB-ESTADO 1: ESPERANDO TEMPERATURA ---
@@ -220,6 +231,7 @@ void gestionarEstadoInyeccion()
 {
   // * ACCIÓN:
   controladorTemp.setControlActivo(true); // * Encendemos el control
+
   // TODO: Mantener electroválvula de INYECCION activa.
 
   // * TRANSICIÓN: (INYECCION -> READY)
