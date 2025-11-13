@@ -123,17 +123,20 @@ void gestionarEstadoInicio()
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 }
 
+/**
+ * * ! FUNCIÓN MODIFICADA
+ * * Se eliminó la restricción de T° durante el timer de purga.
+ */
 void gestionarEstadoPurga()
 {
   // * ACCIÓN:
   // (El control de temp. ya está activo)
   // TODO: Mantener electroválvula de PURGA activa.
 
-  float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
-
   // * --- SUB-ESTADO 1: ESPERANDO TEMPERATURA ---
   if (!purgaTempAlcanzada)
   {
+    float tempActual = controladorTemp.getTemperaturaC(); // * Leemos desde la librería
     if (tempActual >= SETPOINT_TEMP)
     {
       purgaTempAlcanzada = true;
@@ -147,22 +150,16 @@ void gestionarEstadoPurga()
   else
   {
     bool timerOK = (millis() - tiempoInicioPurga >= 10000);
-    // * Seguridad: T° > Límite inferior
-    bool tempOK = (tempActual >= (SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0))));
 
-    if (timerOK && tempOK)
+    // * Transición basada SÓLO en el timer
+    if (timerOK)
     {
-      Serial.println("Cambiando estado: PURGA -> READY (Timer y Temp OK)");
+      Serial.println("Cambiando estado: PURGA -> READY (Timer OK)");
       estadoActual = READY;
       // TODO: Desactivar la electroválvula de PURGA.
       // TODO: Activar el indicador de READY (ej. un LED verde).
     }
-    else if (!tempOK)
-    {
-      Serial.print("! ADVERTENCIA: T° cayó durante el timer de purga.");
-      Serial.println("* Reiniciando espera de T°...");
-      purgaTempAlcanzada = false;
-    }
+    // * El 'else if (!tempOK)' que reiniciaba el timer ha sido eliminado.
   }
 }
 
@@ -187,7 +184,7 @@ void gestionarEstadoReady()
       estadoActual = INYECCION;
       tiempoInicioInyeccion = millis();
       // TODO: Desactivar el indicador de READY.
-      // TODO: Activar la electroválvula de INYECCION.
+      // TODO: Activar la electroválvaba de INYECCION.
     }
     else
     {
