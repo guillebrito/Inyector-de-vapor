@@ -34,6 +34,11 @@ enum EstadoMaquina
 long VueltasPurga = 2;               // Número de vueltas completas during la purga  //!NO DEBE SER 0
 long VueltasInyeccion = 1;           // Número de vueltas completas during la inyección
 
+// * === 4. Variables Globales ===
+volatile EstadoMaquina estadoActual = INICIO;
+bool tempPurgaOk = false; // Indica que se ha alcanzado la temperatura para iniciar la purga
+bool agujaActiva = false; // Estado actual de la aguja
+
 // * --- Struct para agrupar eventos de entrada ---
 struct EventosEntrada
 {
@@ -41,16 +46,6 @@ struct EventosEntrada
   bool pedal1Presionado;
   bool pedal2Presionado;
 };
-
-// * === 4. Variables Globales ===
-volatile EstadoMaquina estadoActual = INICIO;
-bool tempPurgaOk = false; // Indica que se ha alcanzado la temperatura para iniciar la purga
-bool agujaActiva = false; // Estado actual de la aguja
-
-// * --- Variables de estado de entradas ---
-bool estadoBtnPurgaAnterior = HIGH; // Variables para el botón de purga
-bool estadoPedal1Anterior = HIGH;   // Variables para control de Aguja
-bool estadoPedal2Anterior = HIGH;   // Variables para control de inyección
 
 // * --- Banderas de eventos de entrada (para FSM) ---
 EventosEntrada eventos; // * Instancia global del struct
@@ -210,12 +205,12 @@ void gestionarEstadoReady()
     if (agujaActiva)
     {
       digitalWrite(PIN_AGUJA, HIGH);
-      Serial.println("Aguja: Solicitud ACTIVADA");
+      Serial.println("Aguja ACTIVADA");
     }
     else
     {
       digitalWrite(PIN_AGUJA, LOW);
-      Serial.println("Aguja: Solicitud DESACTIVADA");
+      Serial.println("Aguja DESACTIVADA");
     }
   }
 
@@ -283,6 +278,12 @@ void gestionarEstadoInyeccion()
 
 void gestionarEntradas()
 {
+  // * Variables 'static' para guardar el estado anterior.
+  // * Solo son visibles aquí, pero persisten entre llamadas.
+  static bool estadoBtnPurgaAnterior = HIGH;
+  static bool estadoPedal1Anterior = HIGH;
+  static bool estadoPedal2Anterior = HIGH;
+
   // 1. Resetear banderas de eventos
   eventos.purgaPresionado = false;  
   eventos.pedal1Presionado = false; 
