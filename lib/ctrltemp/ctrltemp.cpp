@@ -14,6 +14,7 @@ CtrlTemp::CtrlTemp(int pinNTC, int pinCalefactor)
     _setpoint = 200.0; // Valor por defecto
     _tempTurnOn = 180.0;
     _tempTurnOff = 220.0;
+    _sensorOK = true; // * (Idea A) Asumimos que el sensor está OK al iniciar
 }
 
 // * === Implementación de begin() ===
@@ -54,10 +55,22 @@ float CtrlTemp::getTemperaturaC()
     return _tempActualC;
 }
 
+/**
+ * * ¡NUEVO! (Idea A)
+ * * Devuelve el estado de salud del sensor.
+ */
+bool CtrlTemp::isSensorOK()
+{
+    return _sensorOK;
+}
+
+
 // * === Implementación de update() ===
 void CtrlTemp::update()
 {
     // * TAREA 1: Monitoreo de Temperatura (Cada 100 ms)
+    // ! NOTA: Tu código original decía 1000ms aquí, lo he mantenido.
+    // ! Si querías 100ms, cambia 1000 por 100.
     if (millis() - _tiempoLecturaAnterior >= 1000)
     {
         _tiempoLecturaAnterior = millis();
@@ -70,15 +83,24 @@ void CtrlTemp::update()
 
 // * === Implementación de Funciones Privadas ===
 
+/**
+ * * ¡MODIFICADO! (Idea A)
+ * * Ahora comprueba un rango ADC más seguro y actualiza la bandera _sensorOK.
+ */
 void CtrlTemp::_actualizarTemperatura()
 {
     int lecturaADC = analogRead(_pinNTC);
-    if (lecturaADC < 1 || lecturaADC >= 1023)
+    
+    // * (Idea A) Comprueba si la lectura está fuera de rango (corto o abierto)
+    if (lecturaADC < 1 || lecturaADC > 1000) //10 - 1020 para evitar valores extremos
     {
         Serial.println("! Error NTC: Sensor desconectado o en corto.");
+        _sensorOK = false; // * Actualiza la bandera de fallo
         // (Mantiene la última lectura válida)
         return;
     }
+
+    _sensorOK = true; // * Si la lectura es válida, marca como OK
 
     float R_ntc = R_FIJA * (ADC_RESOLUTION / (float)lecturaADC - 1.0);
     float steinhart =
@@ -90,11 +112,16 @@ void CtrlTemp::_actualizarTemperatura()
     Serial.println(" C");
 }
 
+/**
+ * * ¡MODIFICADO! (Idea A)
+ * * Ahora se apaga si el control está inactivo O si el sensor ha fallado.
+ */
 void CtrlTemp::_gestionarControlCalefactor()
 {
-    // * Si el control está desactivado, no hacer nada
-    if (!_controlActivo)
+    // * Si el control está desactivado O EL SENSOR FALLÓ, apagar y salir
+    if (!_controlActivo || !_sensorOK)
     {
+        digitalWrite(_pinCalefactor, LOW); // * Seguridad Failsafe
         return;
     }
 

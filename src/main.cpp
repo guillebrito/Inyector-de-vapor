@@ -26,8 +26,8 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 100.0          // Temperatura objetivo en °C
-#define HYSTERESIS_PERCENT 2.0       //  Porcentaje de histeresis para el control de temperatura
+#define SETPOINT_TEMP 200.0          // Temperatura objetivo en °C
+#define HYSTERESIS_PERCENT 5.0       //  Porcentaje de histeresis para el control de temperatura
 #define PASOSPORVUELTA 4095          // Depende del motor y la configuración mecánica //!NO DEBE SER 0
 #define TIEMPODEINYECCION_US 9000000 // Duración total de la inyección en milisegundos
 #define VELOCIDAD_PURGA_US 1000      // Velocidad del motor durante la purga (microsegundos por paso)
@@ -109,7 +109,15 @@ void loop()
     controladorTemp.update();
   }
 
-  // * TAREA 3: Motor de la Máquina de Estados (FSM)
+  // * TAREA 3: ¡NUEVA! (Idea A) Failsafe del Sensor NTC
+  // * Si el sensor falla en cualquier estado que no sea INICIO, forzar reinicio.
+  if (estadoActual != INICIO && !controladorTemp.isSensorOK())
+  {
+    Serial.println("! FALLO SENSOR NTC: Volviendo a INICIO por seguridad.");
+    estadoActual = INICIO; // Forza la vuelta al estado INICIO
+  }
+
+  // * TAREA 4: (Era TAREA 3) Motor de la Máquina de Estados (FSM)
   switch (estadoActual)
   {
   case INICIO:
@@ -141,7 +149,7 @@ void gestionarEstadoInicio()
   digitalWrite(PIN_AGUJA, LOW);
 
   // * TRANSICIÓN: (INICIO -> PURGA)
-  if (btnPurgaPresionado) // * <-- CAMBIO (Idea B)
+  if (btnPurgaPresionado)
   {
     Serial.println("Cambiando estado: INICIO -> PURGA");
     estadoActual = PURGA;
@@ -189,6 +197,7 @@ void gestionarEstadoReady()
   // * ACCIÓN:
   controladorTemp.setControlActivo(true);
 
+  // * (Tu lógica de botón/toggle de aguja)
   if (pedal1Presionado)
   {
     agujaActiva = !agujaActiva;
@@ -221,7 +230,7 @@ void gestionarEstadoReady()
   }
 
   // * TRANSICIÓN: (READY -> INYECCION)
-  if (pedal2Presionado) // * <-- CAMBIO (Idea B)
+  if (pedal2Presionado)
   {
     if (tempOK && agujaActiva)
     {
@@ -256,7 +265,7 @@ void gestionarEstadoInyeccion()
   // * ACCIÓN:
   controladorTemp.setControlActivo(true);
   motor.run();
-  digitalWrite(PIN_AGUJA, HIGH); // * <-- CAMBIO (Idea C) - FSM es "jefa"
+  digitalWrite(PIN_AGUJA, HIGH); // * FSM es "jefa"
   digitalWrite(PIN_LED_READY, LOW);
 
   // * TRANSICIÓN: (INYECCION -> READY)
@@ -265,7 +274,7 @@ void gestionarEstadoInyeccion()
     Serial.println("Cambiando estado: INYECCION -> READY (Motor OK)");
     estadoActual = READY;
     agujaActiva = false;
-    digitalWrite(PIN_AGUJA, LOW); // * <-- CAMBIO (Idea C) - FSM apaga la aguja
+    digitalWrite(PIN_AGUJA, LOW); // * FSM apaga la aguja
   }
 }
 
