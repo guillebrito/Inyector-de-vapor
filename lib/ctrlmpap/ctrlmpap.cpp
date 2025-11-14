@@ -47,6 +47,14 @@ void CtrlMPAP::run()
         _tiempoUltimoPaso_us = micros(); // Reiniciar el temporizador
         _stepper();                      // Dar un paso
         _pasosRestantes--;               // Decrementar los pasos pendientes
+        if (_pasosRestantes <= 0)
+        {
+            digitalWrite(_pin1, LOW); // Apagar motor en reposo
+            digitalWrite(_pin2, LOW);
+            digitalWrite(_pin3, LOW);
+            digitalWrite(_pin4, LOW);
+            return;
+        }
     }
 }
 

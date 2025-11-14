@@ -50,7 +50,6 @@ public:
     float getTemperaturaC();
 
     /**
-     * * ¡NUEVO! (Idea A)
      * * Comprueba si la última lectura del sensor fue válida.
      * * @return true si el sensor está OK, false si falló (abierto/corto).
      */
@@ -66,7 +65,7 @@ private:
     bool _controlActivo;
     unsigned long _tiempoLecturaAnterior;
 
-    // * ¡NUEVO! (Idea A) - Bandera de estado del sensor
+    // * Bandera de estado del sensor
     bool _sensorOK;
 
     // * Constantes del NTC (privadas)

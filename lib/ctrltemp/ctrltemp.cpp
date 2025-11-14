@@ -14,7 +14,7 @@ CtrlTemp::CtrlTemp(int pinNTC, int pinCalefactor)
     _setpoint = 200.0; // Valor por defecto
     _tempTurnOn = 180.0;
     _tempTurnOff = 220.0;
-    _sensorOK = true; // * (Idea A) Asumimos que el sensor está OK al iniciar
+    _sensorOK = true; // Asumimos que el sensor está OK al iniciar
 }
 
 // * === Implementación de begin() ===
@@ -56,7 +56,6 @@ float CtrlTemp::getTemperaturaC()
 }
 
 /**
- * * ¡NUEVO! (Idea A)
  * * Devuelve el estado de salud del sensor.
  */
 bool CtrlTemp::isSensorOK()
@@ -69,8 +68,6 @@ bool CtrlTemp::isSensorOK()
 void CtrlTemp::update()
 {
     // * TAREA 1: Monitoreo de Temperatura (Cada 100 ms)
-    // ! NOTA: Tu código original decía 1000ms aquí, lo he mantenido.
-    // ! Si querías 100ms, cambia 1000 por 100.
     if (millis() - _tiempoLecturaAnterior >= 1000)
     {
         _tiempoLecturaAnterior = millis();
@@ -84,14 +81,13 @@ void CtrlTemp::update()
 // * === Implementación de Funciones Privadas ===
 
 /**
- * * ¡MODIFICADO! (Idea A)
  * * Ahora comprueba un rango ADC más seguro y actualiza la bandera _sensorOK.
  */
 void CtrlTemp::_actualizarTemperatura()
 {
     int lecturaADC = analogRead(_pinNTC);
     
-    // * (Idea A) Comprueba si la lectura está fuera de rango (corto o abierto)
+    // * Comprueba si la lectura está fuera de rango (corto o abierto)
     if (lecturaADC < 1 || lecturaADC > 1000) //10 - 1020 para evitar valores extremos
     {
         Serial.println("! Error NTC: Sensor desconectado o en corto.");
@@ -113,7 +109,6 @@ void CtrlTemp::_actualizarTemperatura()
 }
 
 /**
- * * ¡MODIFICADO! (Idea A)
  * * Ahora se apaga si el control está inactivo O si el sensor ha fallado.
  */
 void CtrlTemp::_gestionarControlCalefactor()

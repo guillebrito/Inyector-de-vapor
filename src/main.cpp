@@ -26,13 +26,21 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 200.0          // Temperatura objetivo en °C
+#define SETPOINT_TEMP 25.0           // Temperatura objetivo en °C
 #define HYSTERESIS_PERCENT 5.0       //  Porcentaje de histeresis para el control de temperatura
 #define PASOSPORVUELTA 4095          // Depende del motor y la configuración mecánica //!NO DEBE SER 0
 #define TIEMPODEINYECCION_US 9000000 // Duración total de la inyección en milisegundos
 #define VELOCIDAD_PURGA_US 1000      // Velocidad del motor durante la purga (microsegundos por paso)
 long VueltasPurga = 2;               // Número de vueltas completas during la purga  //!NO DEBE SER 0
 long VueltasInyeccion = 1;           // Número de vueltas completas during la inyección
+
+// * --- Struct para agrupar eventos de entrada ---
+struct EventosEntrada
+{
+  bool purgaPresionado;
+  bool pedal1Presionado;
+  bool pedal2Presionado;
+};
 
 // * === 4. Variables Globales ===
 volatile EstadoMaquina estadoActual = INICIO;
@@ -45,16 +53,14 @@ bool estadoPedal1Anterior = HIGH;   // Variables para control de Aguja
 bool estadoPedal2Anterior = HIGH;   // Variables para control de inyección
 
 // * --- Banderas de eventos de entrada (para FSM) ---
-bool btnPurgaPresionado = false;
-bool pedal1Presionado = false;
-bool pedal2Presionado = false;
+EventosEntrada eventos; // * Instancia global del struct
 
 // * === 5. Instancias de las Librerías ===
 CtrlTemp controladorTemp(PIN_NTC_TEMP, PIN_CALEFACTOR);                     // Instanciamos el controlador de temperatura
 CtrlMPAP motor(PIN_MOTOR_IN1, PIN_MOTOR_IN2, PIN_MOTOR_IN3, PIN_MOTOR_IN4); // Instanciamos el motor con sus 4 pines
 
 // * === 6. Declaración de Funciones FSM ===
-void gestionarEntradas(); // * ¡NUEVA!
+void gestionarEntradas(); 
 void gestionarEstadoInicio();
 void gestionarEstadoPurga();
 void gestionarEstadoReady();
@@ -109,7 +115,7 @@ void loop()
     controladorTemp.update();
   }
 
-  // * TAREA 3: ¡NUEVA! (Idea A) Failsafe del Sensor NTC
+  // * TAREA 3: Failsafe del Sensor NTC
   // * Si el sensor falla en cualquier estado que no sea INICIO, forzar reinicio.
   if (estadoActual != INICIO && !controladorTemp.isSensorOK())
   {
@@ -149,7 +155,7 @@ void gestionarEstadoInicio()
   digitalWrite(PIN_AGUJA, LOW);
 
   // * TRANSICIÓN: (INICIO -> PURGA)
-  if (btnPurgaPresionado)
+  if (eventos.purgaPresionado) 
   {
     Serial.println("Cambiando estado: INICIO -> PURGA");
     estadoActual = PURGA;
@@ -197,8 +203,7 @@ void gestionarEstadoReady()
   // * ACCIÓN:
   controladorTemp.setControlActivo(true);
 
-  // * (Tu lógica de botón/toggle de aguja)
-  if (pedal1Presionado)
+  if (eventos.pedal1Presionado)
   {
     agujaActiva = !agujaActiva;
 
@@ -216,8 +221,7 @@ void gestionarEstadoReady()
 
   // * Lógica del LED de Ready
   float tempActual = controladorTemp.getTemperaturaC();
-  // * (CORREGIDO: Usa HYSTERESIS_PERCENT, no 0.1)
-  float tempMinima = SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0));
+  float tempMinima = SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0)); //Bajar temp para evitar oscilaciones
   bool tempOK = (tempActual >= tempMinima);
 
   if (tempOK && agujaActiva)
@@ -230,7 +234,7 @@ void gestionarEstadoReady()
   }
 
   // * TRANSICIÓN: (READY -> INYECCION)
-  if (pedal2Presionado)
+  if (eventos.pedal2Presionado)
   {
     if (tempOK && agujaActiva)
     {
@@ -245,7 +249,6 @@ void gestionarEstadoReady()
     }
     else
     {
-      // * ! BLOQUE DE ADVERTENCIA REINSERTADO
       Serial.print("! ADVERTENCIA: Inyección NO permitida.");
       if (!tempOK)
       {
@@ -265,7 +268,7 @@ void gestionarEstadoInyeccion()
   // * ACCIÓN:
   controladorTemp.setControlActivo(true);
   motor.run();
-  digitalWrite(PIN_AGUJA, HIGH); // * FSM es "jefa"
+  digitalWrite(PIN_AGUJA, HIGH); 
   digitalWrite(PIN_LED_READY, LOW);
 
   // * TRANSICIÓN: (INYECCION -> READY)
@@ -274,22 +277,22 @@ void gestionarEstadoInyeccion()
     Serial.println("Cambiando estado: INYECCION -> READY (Motor OK)");
     estadoActual = READY;
     agujaActiva = false;
-    digitalWrite(PIN_AGUJA, LOW); // * FSM apaga la aguja
+    digitalWrite(PIN_AGUJA, LOW);     
   }
 }
 
 void gestionarEntradas()
 {
   // 1. Resetear banderas de eventos
-  btnPurgaPresionado = false;
-  pedal1Presionado = false;
-  pedal2Presionado = false;
+  eventos.purgaPresionado = false;  
+  eventos.pedal1Presionado = false; 
+  eventos.pedal2Presionado = false; 
 
   // 2. Leer Botón de Purga
   bool estadoBtnPurgaActual = digitalRead(PIN_BTN_PURGA);
   if (estadoBtnPurgaActual == LOW && estadoBtnPurgaAnterior == HIGH)
   {
-    btnPurgaPresionado = true;
+    eventos.purgaPresionado = true; 
   }
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 
@@ -297,7 +300,7 @@ void gestionarEntradas()
   bool estadoPedal1Actual = digitalRead(PIN_PEDAL_1);
   if (estadoPedal1Actual == LOW && estadoPedal1Anterior == HIGH)
   {
-    pedal1Presionado = true;
+    eventos.pedal1Presionado = true;
   }
   estadoPedal1Anterior = estadoPedal1Actual;
 
@@ -305,7 +308,7 @@ void gestionarEntradas()
   bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
   if (estadoPedal2Actual == LOW && estadoPedal2Anterior == HIGH)
   {
-    pedal2Presionado = true;
+    eventos.pedal2Presionado = true; 
   }
   estadoPedal2Anterior = estadoPedal2Actual;
 }
