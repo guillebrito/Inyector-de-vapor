@@ -68,3 +68,39 @@ El sistema opera en cuatro estados principales:
 ## 📂 Estructura del Código
 
 El proyecto está organizado de la siguiente manera (para PlatformIO):
+
+* `Proyecto/`
+    * `include/`
+    * `lib/`
+        * `ctrltemp/` (Librería para control de NTC y Calefactor)
+            * `ctrltemp.h`
+            * `ctrltemp.cpp`
+        * `ctrlmpap/` (Librería para control no bloqueante del motor PaP)
+            * `ctrlmpap.h`
+            * `ctrlmpap.cpp`
+    * `src/`
+        * `main.cpp` (Contiene la FSM principal, lógica de estados y gestión de entradas)
+    * `platformio.ini`
+
+## 🚀 Instalación y Uso
+
+### PlatformIO (Recomendado)
+
+1.  Clona este repositorio.
+2.  Abre el proyecto con VSCode y la extensión PlatformIO.
+3.  Conecta tu Arduino Uno.
+4.  Compile y sube el código ( `platformio run -t upload` ).
+
+### Arduino IDE
+
+1.  Crea un nuevo sketch llamado `InyectoraDeVapor`.
+2.  Abre el archivo `src/main.cpp` (de este proyecto) y copia todo su contenido en tu archivo `InyectoraDeVapor.ino`.
+3.  **Importante:** En el archivo `.ino`, borra la línea `#include <Arduino.h>` (el IDE la añade solo).
+4.  **Importante:** En el archivo `.ino`, borra toda la **Sección 6 (Declaración de Funciones FSM)** (el IDE genera los prototipos automáticamente).
+5.  En el IDE de Arduino, crea 4 pestañas nuevas (usando `Ctrl+Shift+N` o el menú de pestañas):
+    * `ctrltemp.h`
+    * `ctrltemp.cpp`
+    * `ctrlmpap.h`
+    * `ctrlmpap.cpp`
+6.  Copia el contenido de los archivos correspondientes de la carpeta `lib/` de este proyecto en cada una de esas pestañas.
+7.  Verifica y sube. La librería `<avr/wdt.h>` es parte del "core" de Arduino y no necesita instalación.
