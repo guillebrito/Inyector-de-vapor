@@ -26,7 +26,7 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 25.0           // Temperatura objetivo en °C
+#define SETPOINT_TEMP 200.0           // Temperatura objetivo en °C
 #define HYSTERESIS_PERCENT 5.0       //  Porcentaje de histeresis para el control de temperatura
 #define PASOSPORVUELTA 4095          // Depende del motor y la configuración mecánica //!NO DEBE SER 0
 #define TIEMPODEINYECCION_US 9000000 // Duración total de la inyección en milisegundos
