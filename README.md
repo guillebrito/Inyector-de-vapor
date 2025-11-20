@@ -12,8 +12,8 @@ El firmware está diseñado para ser robusto, incluyendo características de seg
 * **Control de Dosificación:** Control no bloqueante de un motor paso a paso 28BYJ-48 (`ctrlmpap`) para ciclos de purga e inyección.
 * **Gestión de Entradas:** Entradas de usuario (botones/pedales) centralizadas y gestionadas por detección de flancos.
 * **Seguridad:**
-    * **Watchdog Timer (WDT):** Reinicia el sistema automáticamente si el `loop()` principal se cuelga.
-    * **Failsafe de Sensor NTC:** Detecta si el termistor se desconecta o cortocircuita y fuerza un retorno al estado `INICIO` para apagar el calefactor.
+  * **Watchdog Timer (WDT):** Reinicia el sistema automáticamente si el `loop()` principal se cuelga.
+  * **Failsafe de Sensor NTC:** Detecta si el termistor se desconecta o cortocircuita y fuerza un retorno al estado `INICIO` para apagar el calefactor.
 
 ## 🔩 Hardware Requerido
 
@@ -47,21 +47,21 @@ El firmware está diseñado para ser robusto, incluyendo características de seg
 
 El sistema opera en cuatro estados principales:
 
-1.  **`INICIO`**:
+1. **`INICIO`**:
     * **Acción:** Estado de reposo. Todo está apagado (Calefactor, Motor, Aguja, LED Ready).
     * **Transición:** Al presionar `PIN_BTN_PURGA`, se cargan los pasos de purga en el motor y se pasa al estado `PURGA`.
 
-2.  **`PURGA`**:
+2. **`PURGA`**:
     * **Acción:** El calefactor se activa. La aguja y el LED Ready permanecen apagados.
     * **Lógica:** Espera a que la temperatura alcance `SETPOINT_TEMP`.
     * **Transición:** Una vez alcanzada la temperatura, ejecuta el ciclo del motor (`motor.run()`) para las `VueltasPurga` definidas. Al terminar el motor, pasa a `READY`.
 
-3.  **`READY`**:
+3. **`READY`**:
     * **Acción:** Mantiene el calefactor activo. El usuario puede presionar `PIN_PEDAL_1` para activar/desactivar la aguja (modo *toggle*).
     * **Lógica (LED):** El `PIN_LED_READY` solo se enciende si se cumplen **dos** condiciones: la temperatura es estable (`tempOK`) Y la aguja ha sido activada (`agujaActiva`).
     * **Transición:** Al presionar `PIN_PEDAL_2`, si `tempOK` y `agujaActiva` son `true`, se cargan los pasos de inyección y se pasa a `INYECCION`.
 
-4.  **`INYECCION`**:
+4. **`INYECCION`**:
     * **Acción:** Mantiene el calefactor activo, fuerza la aguja a `HIGH` (anulando el *toggle*) y ejecuta el ciclo del motor (`motor.run()`) para las `VueltasInyeccion`.
     * **Transición:** Cuando el motor termina su movimiento (`motor.isFinished()`), el sistema resetea la aguja a `LOW` y vuelve al estado `READY`.
 
@@ -70,37 +70,37 @@ El sistema opera en cuatro estados principales:
 El proyecto está organizado de la siguiente manera (para PlatformIO):
 
 * `Proyecto/`
-    * `include/`
-    * `lib/`
-        * `ctrltemp/` (Librería para control de NTC y Calefactor)
-            * `ctrltemp.h`
-            * `ctrltemp.cpp`
-        * `ctrlmpap/` (Librería para control no bloqueante del motor PaP)
-            * `ctrlmpap.h`
-            * `ctrlmpap.cpp`
-    * `src/`
-        * `main.cpp` (Contiene la FSM principal, lógica de estados y gestión de entradas)
-    * `platformio.ini`
+  * `include/`
+  * `lib/`
+    * `ctrltemp/` (Librería para control de NTC y Calefactor)
+      * `ctrltemp.h`
+      * `ctrltemp.cpp`
+    * `ctrlmpap/` (Librería para control no bloqueante del motor PaP)
+      * `ctrlmpap.h`
+      * `ctrlmpap.cpp`
+  * `src/`
+    * `main.cpp` (Contiene la FSM principal, lógica de estados y gestión de entradas)
+  * `platformio.ini`
 
 ## 🚀 Instalación y Uso
 
 ### PlatformIO (Recomendado)
 
-1.  Clona este repositorio.
-2.  Abre el proyecto con VSCode y la extensión PlatformIO.
-3.  Conecta tu Arduino Uno.
-4.  Compile y sube el código ( `platformio run -t upload` ).
+1. Clona este repositorio.
+2. Abre el proyecto con VSCode y la extensión PlatformIO.
+3. Conecta tu Arduino Uno.
+4. Compile y sube el código ( `platformio run -t upload` ).
 
 ### Arduino IDE
 
-1.  Crea un nuevo sketch llamado `InyectoraDeVapor`.
-2.  Abre el archivo `src/main.cpp` (de este proyecto) y copia todo su contenido en tu archivo `InyectoraDeVapor.ino`.
-3.  **Importante:** En el archivo `.ino`, borra la línea `#include <Arduino.h>` (el IDE la añade solo).
-4.  **Importante:** En el archivo `.ino`, borra toda la **Sección 6 (Declaración de Funciones FSM)** (el IDE genera los prototipos automáticamente).
-5.  En el IDE de Arduino, crea 4 pestañas nuevas (usando `Ctrl+Shift+N` o el menú de pestañas):
+1. Crea un nuevo sketch llamado `InyectoraDeVapor`.
+2. Abre el archivo `src/main.cpp` (de este proyecto) y copia todo su contenido en tu archivo `InyectoraDeVapor.ino`.
+3. **Importante:** En el archivo `.ino`, borra la línea `#include <Arduino.h>` (el IDE la añade solo).
+4. **Importante:** En el archivo `.ino`, borra toda la **Sección 6 (Declaración de Funciones FSM)** (el IDE genera los prototipos automáticamente).
+5. En el IDE de Arduino, crea 4 pestañas nuevas (usando `Ctrl+Shift+N` o el menú de pestañas):
     * `ctrltemp.h`
     * `ctrltemp.cpp`
     * `ctrlmpap.h`
     * `ctrlmpap.cpp`
-6.  Copia el contenido de los archivos correspondientes de la carpeta `lib/` de este proyecto en cada una de esas pestañas.
-7.  Verifica y sube. La librería `<avr/wdt.h>` es parte del "core" de Arduino y no necesita instalación.
+6. Copia el contenido de los archivos correspondientes de la carpeta `lib/` de este proyecto en cada una de esas pestañas.
+7. Verifica y sube. La librería `<avr/wdt.h>` es parte del "core" de Arduino y no necesita instalación.

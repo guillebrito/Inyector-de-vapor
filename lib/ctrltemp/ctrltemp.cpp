@@ -63,12 +63,11 @@ bool CtrlTemp::isSensorOK()
     return _sensorOK;
 }
 
-
 // * === Implementación de update() ===
 void CtrlTemp::update()
 {
     // * TAREA 1: Monitoreo de Temperatura (Cada 100 ms)
-    if (millis() - _tiempoLecturaAnterior >= 1000)
+    if (millis() - _tiempoLecturaAnterior >= 100)
     {
         _tiempoLecturaAnterior = millis();
         _actualizarTemperatura();
@@ -86,9 +85,9 @@ void CtrlTemp::update()
 void CtrlTemp::_actualizarTemperatura()
 {
     int lecturaADC = analogRead(_pinNTC);
-    
+
     // * Comprueba si la lectura está fuera de rango (corto o abierto)
-    if (lecturaADC < 1 || lecturaADC > 1000) //10 - 1020 para evitar valores extremos
+    if (lecturaADC < 1 || lecturaADC > 1000) // 10 - 1020 para evitar valores extremos
     {
         Serial.println("! Error NTC: Sensor desconectado o en corto.");
         _sensorOK = false; // * Actualiza la bandera de fallo
@@ -106,6 +105,9 @@ void CtrlTemp::_actualizarTemperatura()
     Serial.print("-> Temp: ");
     Serial.print(_tempActualC);
     Serial.println(" C");
+
+    Serial.print(">Temperatura:");
+    Serial.println(_tempActualC);
 }
 
 /**

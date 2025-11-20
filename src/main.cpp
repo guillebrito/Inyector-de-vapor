@@ -26,7 +26,7 @@ enum EstadoMaquina
 };
 
 // * === 3. Constantes de Configuración ===
-#define SETPOINT_TEMP 200.0           // Temperatura objetivo en °C
+#define SETPOINT_TEMP 200.0          // Temperatura objetivo en °C
 #define HYSTERESIS_PERCENT 5.0       //  Porcentaje de histeresis para el control de temperatura
 #define PASOSPORVUELTA 4095          // Depende del motor y la configuración mecánica //!NO DEBE SER 0
 #define TIEMPODEINYECCION_US 9000000 // Duración total de la inyección en milisegundos
@@ -55,7 +55,7 @@ CtrlTemp controladorTemp(PIN_NTC_TEMP, PIN_CALEFACTOR);                     // I
 CtrlMPAP motor(PIN_MOTOR_IN1, PIN_MOTOR_IN2, PIN_MOTOR_IN3, PIN_MOTOR_IN4); // Instanciamos el motor con sus 4 pines
 
 // * === 6. Declaración de Funciones FSM ===
-void gestionarEntradas(); 
+void gestionarEntradas();
 void gestionarEstadoInicio();
 void gestionarEstadoPurga();
 void gestionarEstadoReady();
@@ -150,7 +150,7 @@ void gestionarEstadoInicio()
   digitalWrite(PIN_AGUJA, LOW);
 
   // * TRANSICIÓN: (INICIO -> PURGA)
-  if (eventos.purgaPresionado) 
+  if (eventos.purgaPresionado)
   {
     Serial.println("Cambiando estado: INICIO -> PURGA");
     estadoActual = PURGA;
@@ -216,7 +216,7 @@ void gestionarEstadoReady()
 
   // * Lógica del LED de Ready
   float tempActual = controladorTemp.getTemperaturaC();
-  float tempMinima = SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0)); //Bajar temp para evitar oscilaciones
+  float tempMinima = SETPOINT_TEMP - (SETPOINT_TEMP * (HYSTERESIS_PERCENT / 100.0)); // Bajar temp para evitar oscilaciones
   bool tempOK = (tempActual >= tempMinima);
 
   if (tempOK && agujaActiva)
@@ -263,7 +263,7 @@ void gestionarEstadoInyeccion()
   // * ACCIÓN:
   controladorTemp.setControlActivo(true);
   motor.run();
-  digitalWrite(PIN_AGUJA, HIGH); 
+  digitalWrite(PIN_AGUJA, HIGH);
   digitalWrite(PIN_LED_READY, LOW);
 
   // * TRANSICIÓN: (INYECCION -> READY)
@@ -272,7 +272,7 @@ void gestionarEstadoInyeccion()
     Serial.println("Cambiando estado: INYECCION -> READY (Motor OK)");
     estadoActual = READY;
     agujaActiva = false;
-    digitalWrite(PIN_AGUJA, LOW);     
+    digitalWrite(PIN_AGUJA, LOW);
   }
 }
 
@@ -285,15 +285,15 @@ void gestionarEntradas()
   static bool estadoPedal2Anterior = HIGH;
 
   // 1. Resetear banderas de eventos
-  eventos.purgaPresionado = false;  
-  eventos.pedal1Presionado = false; 
-  eventos.pedal2Presionado = false; 
+  eventos.purgaPresionado = false;
+  eventos.pedal1Presionado = false;
+  eventos.pedal2Presionado = false;
 
   // 2. Leer Botón de Purga
   bool estadoBtnPurgaActual = digitalRead(PIN_BTN_PURGA);
   if (estadoBtnPurgaActual == LOW && estadoBtnPurgaAnterior == HIGH)
   {
-    eventos.purgaPresionado = true; 
+    eventos.purgaPresionado = true;
   }
   estadoBtnPurgaAnterior = estadoBtnPurgaActual;
 
@@ -309,7 +309,7 @@ void gestionarEntradas()
   bool estadoPedal2Actual = digitalRead(PIN_PEDAL_2);
   if (estadoPedal2Actual == LOW && estadoPedal2Anterior == HIGH)
   {
-    eventos.pedal2Presionado = true; 
+    eventos.pedal2Presionado = true;
   }
   estadoPedal2Anterior = estadoPedal2Actual;
 }
